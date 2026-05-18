@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sherlock — OSINT Protocol</title>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --red: #ff0033;
+            --red-dim: #cc0022;
+            --red-glow: rgba(255,0,51,0.6);
+            --dark: #0a0000;
+            --dark2: #0f0000;
+            --panel: rgba(20,0,0,0.85);
+            --text: #ff6688;
+            --text-bright: #ffaaaa;
+        }
+
+        body {
+            background-color: var(--dark);
+            font-family: 'Share Tech Mono', monospace;
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+            position: relative;
+        }
+
+        /* ── CIRCUIT BOARD SVG BACKGROUND ── */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                /* horizontal lines */
+                repeating-linear-gradient(0deg, transparent, transparent 39px, rgba(180,0,30,0.12) 40px),
+                /* vertical lines */
+                repeating-linear-gradient(90deg, transparent, transparent 39px, rgba(180,0,30,0.12) 40px);
+            background-size: 40px 40px;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* circuit dots */
+        body::after {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image: radial-gradient(circle, rgba(255,0,51,0.25) 1px, transparent 1px);
+            background-size: 40px 40px;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* ── SCANLINE OVERLAY ── */
+        .scanline {
+            position: fixed;
+            inset: 0;
+            background: repeating-linear-gradient(
+                to bottom,
+                transparent 0px, transparent 2px,
+                rgba(0,0,0,0.15) 2px, rgba(0,0,0,0.15) 4px
+            );
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* ── CIRCUIT TRACES (decorative) ── */
+        .traces {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            overflow: hidden;
+        }
+        .traces svg { width: 100%; height: 100%; opacity: 0.18; }
+
+        /* ── MAIN WRAPPER ── */
+        .wrapper {
+            position: relative;
+            z-index: 2;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px 16px 40px;
+        }
+
+        /* ── STATUS BAR ── */
+        .status-bar {
+            width: 100%;
+            max-width: 860px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: var(--red-dim);
+            letter-spacing: 2px;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+        }
+        .status-dot {
+            display: inline-block;
+            width: 6px; height: 6px;
+            background: var(--red);
+            border-radius: 50%;
+            margin-right: 5px;
+            box-shadow: 0 0 6px var(--red);
+            animation: blink 1.4s infinite;
+        }
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+        /* ── WELCOME HEADER ── */
+        .header-box {
+            width: 100%;
+            max-width: 860px;
+            border: 2px solid var(--red);
+            padding: 14px 30px;
+            text-align: center;
+            position: relative;
+            margin-bottom: 10px;
+            box-shadow: 0 0 20px var(--red-glow), inset 0 0 20px rgba(255,0,51,0.05);
+            background: var(--panel);
+        }
+        .header-box::before, .header-box::after {
+            content: '⚠';
+            position: absolute;
+            top: 50%; transform: translateY(-50%);
+            font-size: 22px;
+            color: var(--red);
+            text-shadow: 0 0 10px var(--red);
+        }
+        .header-box::before { left: 16px; }
+        .header-box::after  { right: 16px; }
+        .header-box h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: clamp(28px, 5vw, 42px);
+            font-weight: 900;
+            color: var(--red);
+            text-shadow: 0 0 15px var(--red), 0 0 30px var(--red-glow);
+            letter-spacing: 8px;
+        }
+        /* corner brackets */
+        .corner { position: absolute; width: 14px; height: 14px; border-color: var(--red); border-style: solid; }
+        .corner.tl { top:-1px; left:-1px; border-width: 2px 0 0 2px; }
+        .corner.tr { top:-1px; right:-1px; border-width: 2px 2px 0 0; }
+        .corner.bl { bottom:-1px; left:-1px; border-width: 0 0 2px 2px; }
+        .corner.br { bottom:-1px; right:-1px; border-width: 0 2px 2px 0; }
+
+        /* ── META ROW ── */
+        .meta-row {
+            width: 100%;
+            max-width: 860px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 10px;
+            color: rgba(255,0,51,0.5);
+            letter-spacing: 1.5px;
+            margin-bottom: 4px;
+        }
+
+        /* ── WARNING STRIPE ── */
+        .stripe {
+            width: 100%;
+            max-width: 860px;
+            height: 28px;
+            background: repeating-linear-gradient(
+                -45deg,
+                var(--red) 0px, var(--red) 14px,
+                #1a0000 14px, #1a0000 28px
+            );
+            margin-bottom: 4px;
+            opacity: 0.85;
+            border: 1px solid var(--red-dim);
+        }
+
+        /* ── ID ROW ── */
+        .id-row {
+            width: 100%;
+            max-width: 860px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 10px;
+            color: rgba(255,0,51,0.5);
+            letter-spacing: 1.5px;
+            margin-bottom: 10px;
+        }
+
+        /* ── MAIN PANEL ── */
+        .main-panel {
+            width: 100%;
+            max-width: 860px;
+            border: 2px solid var(--red);
+            background: var(--panel);
+            padding: 28px 32px 24px;
+            position: relative;
+            box-shadow: 0 0 30px var(--red-glow), inset 0 0 30px rgba(255,0,51,0.04);
+            margin-bottom: 10px;
+        }
+        .main-panel .corner { border-color: var(--red); }
+
+        /* danger text */
+        .danger-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: clamp(18px, 3vw, 26px);
+            font-weight: 900;
+            color: var(--red);
+            text-shadow: 0 0 12px var(--red);
+            text-align: center;
+            letter-spacing: 3px;
+            margin-bottom: 4px;
+        }
+        .danger-sub {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--text-bright);
+            text-align: center;
+            margin-bottom: 6px;
+        }
+        .danger-desc {
+            font-size: 11px;
+            text-align: center;
+            color: rgba(255,100,136,0.55);
+            margin-bottom: 28px;
+            line-height: 1.7;
+        }
+
+        /* ── SANRIO ROW ── */
+        .sanrio-row {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 14px;
+        }
+        .sanrio { font-size: 38px; filter: drop-shadow(0 0 8px var(--red)); flex-shrink: 0; }
+
+        /* ── INPUT AREA ── */
+        .input-group { flex: 1; }
+        .input-label {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 12px;
+            letter-spacing: 2px;
+            color: var(--text);
+            margin-bottom: 8px;
+        }
+        .input-field {
+            width: 100%;
+            background: rgba(255,0,51,0.06);
+            border: 1.5px solid var(--red-dim);
+            color: var(--text-bright);
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 14px;
+            padding: 11px 16px;
+            outline: none;
+            transition: border-color .2s, box-shadow .2s;
+            letter-spacing: 1px;
+        }
+        .input-field:focus {
+            border-color: var(--red);
+            box-shadow: 0 0 14px var(--red-glow);
+        }
+        .input-field::placeholder { color: rgba(255,100,136,0.35); }
+
+        /* ── SEARCH ROW ── */
+        .search-row {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-top: 14px;
+        }
+        .sanrio-right { font-size: 38px; filter: drop-shadow(0 0 8px var(--red)); }
+
+        .btn-search {
+            flex: 1;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 15px;
+            font-weight: 900;
+            letter-spacing: 4px;
+            color: var(--red);
+            background: rgba(255,0,51,0.1);
+            border: 2.5px solid var(--red);
+            padding: 13px 20px;
+            cursor: pointer;
+            text-transform: uppercase;
+            text-shadow: 0 0 10px var(--red);
+            box-shadow: 0 0 18px var(--red-glow);
+            position: relative;
+            overflow: hidden;
+            transition: all .2s;
+        }
+        .btn-search::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: repeating-linear-gradient(
+                -45deg, transparent, transparent 6px,
+                rgba(255,0,51,0.07) 6px, rgba(255,0,51,0.07) 12px
+            );
+        }
+        .btn-search:hover {
+            background: rgba(255,0,51,0.25);
+            box-shadow: 0 0 30px var(--red), 0 0 60px var(--red-glow);
+            letter-spacing: 6px;
+        }
+        .btn-search:active { transform: scale(0.98); }
+
+        /* ── BOTTOM STRIPE ── */
+        .stripe-sm {
+            width: 100%;
+            max-width: 860px;
+            height: 18px;
+            background: repeating-linear-gradient(
+                -45deg,
+                var(--red) 0px, var(--red) 9px,
+                transparent 9px, transparent 18px
+            );
+            opacity: 0.5;
+            margin-bottom: 10px;
+        }
+
+        /* ── PROTOCOL PANEL ── */
+        .protocol-panel {
+            width: 100%;
+            max-width: 860px;
+            border: 1.5px solid rgba(255,0,51,0.4);
+            background: rgba(10,0,0,0.7);
+            padding: 18px 24px 20px;
+            position: relative;
+            box-shadow: 0 0 12px rgba(255,0,51,0.15);
+        }
+        .protocol-title {
+            font-size: 11px;
+            letter-spacing: 3px;
+            color: rgba(255,0,51,0.55);
+            margin-bottom: 12px;
+        }
+        .protocol-label {
+            font-size: 9px;
+            letter-spacing: 2px;
+            color: rgba(255,0,51,0.4);
+            margin-bottom: 8px;
+        }
+        .bars-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px 20px;
+        }
+        .bar-wrap { display: flex; flex-direction: column; gap: 4px; }
+        .bar-label { font-size: 9px; letter-spacing: 1.5px; color: rgba(255,80,100,0.45); }
+        .bar {
+            height: 10px;
+            background: rgba(255,0,51,0.08);
+            border: 1px solid rgba(255,0,51,0.2);
+            position: relative;
+            overflow: hidden;
+        }
+        .bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--red-dim), var(--red));
+            box-shadow: 0 0 6px var(--red);
+            animation: load 2s ease-in-out infinite alternate;
+        }
+        @keyframes load { from{opacity:.5} to{opacity:1} }
+        .w60{width:60%} .w75{width:75%} .w45{width:45%} .w85{width:85%}
+
+        /* ── SIDE HUD LABELS ── */
+        .side-label {
+            position: fixed;
+            font-size: 9px;
+            letter-spacing: 2px;
+            color: rgba(255,0,51,0.3);
+            text-transform: uppercase;
+            z-index: 3;
+        }
+        .side-label.left  { left: 16px; top: 50%; transform: translateY(-50%) rotate(-90deg); }
+        .side-label.right { right: 16px; top: 50%; transform: translateY(-50%) rotate(90deg); }
+
+        /* ── RESET + FOOTER ── */
+        .bottom-bar {
+            width: 100%;
+            max-width: 860px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 16px;
+        }
+        .btn-reset {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 3px;
+            color: var(--red);
+            background: rgba(255,0,51,0.08);
+            border: 2px solid var(--red-dim);
+            padding: 9px 20px;
+            cursor: pointer;
+            transition: all .2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .btn-reset:hover { background: rgba(255,0,51,0.2); box-shadow: 0 0 12px var(--red-glow); }
+        .reset-icon { font-size: 18px; }
+        .footer-copy {
+            font-size: 10px;
+            letter-spacing: 2px;
+            color: rgba(255,0,51,0.35);
+        }
+        .diamond {
+            color: rgba(255,0,51,0.3);
+            font-size: 18px;
+            text-shadow: 0 0 8px var(--red);
+        }
+
+        /* ── RESULT PANEL ── */
+        .result-panel {
+            width: 100%;
+            max-width: 860px;
+            margin-top: 16px;
+            border: 1.5px solid var(--red-dim);
+            background: rgba(10,0,0,0.8);
+            padding: 18px 22px;
+            box-shadow: 0 0 18px rgba(255,0,51,0.2);
+        }
+        .result-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 11px;
+            letter-spacing: 3px;
+            color: var(--red);
+            margin-bottom: 12px;
+            border-bottom: 1px solid rgba(255,0,51,0.2);
+            padding-bottom: 8px;
+        }
+        .result-pre {
+            font-family: 'Share Tech Mono', monospace;
+            font-size: 12px;
+            color: var(--text-bright);
+            white-space: pre-wrap;
+            word-break: break-all;
+            line-height: 1.8;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .result-pre::-webkit-scrollbar { width: 4px; }
+        .result-pre::-webkit-scrollbar-thumb { background: var(--red-dim); }
+
+        /* loading */
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 12px;
+            letter-spacing: 3px;
+            color: var(--red);
+            text-shadow: 0 0 10px var(--red);
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    </style>
+</head>
+<body>
+
+<div class="scanline"></div>
+
+<!-- Circuit traces SVG -->
+<div class="traces">
+    <svg viewBox="0 0 1440 900" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+        <g stroke="#ff0033" stroke-width="1.2" fill="none">
+            <path d="M0 200 H120 V150 H300 V200 H500"/>
+            <circle cx="120" cy="200" r="4" fill="#ff0033"/>
+            <circle cx="300" cy="150" r="4" fill="#ff0033"/>
+            <path d="M0 600 H80 V550 H200 V620 H400 V580 H600"/>
+            <circle cx="80" cy="600" r="4" fill="#ff0033"/>
+            <circle cx="200" cy="550" r="4" fill="#ff0033"/>
+            <circle cx="400" cy="620" r="4" fill="#ff0033"/>
+            <path d="M1440 300 H1300 V250 H1100 V300 H900"/>
+            <circle cx="1300" cy="300" r="4" fill="#ff0033"/>
+            <circle cx="1100" cy="250" r="4" fill="#ff0033"/>
+            <path d="M1440 700 H1350 V650 H1200 V700 H1000 V650 H800"/>
+            <circle cx="1350" cy="700" r="4" fill="#ff0033"/>
+            <circle cx="1200" cy="650" r="4" fill="#ff0033"/>
+            <circle cx="1000" cy="700" r="4" fill="#ff0033"/>
+            <path d="M100 0 V120 H150 V300 H100 V500"/>
+            <circle cx="100" cy="120" r="4" fill="#ff0033"/>
+            <circle cx="150" cy="300" r="4" fill="#ff0033"/>
+            <path d="M1340 0 V80 H1290 V200 H1340 V400"/>
+            <circle cx="1340" cy="80" r="4" fill="#ff0033"/>
+            <circle cx="1290" cy="200" r="4" fill="#ff0033"/>
+        </g>
+    </svg>
+</div>
+
+<!-- Side HUD -->
+<div class="side-label left">DATA-STREAM: ACTIVE</div>
+<div class="side-label right">SERVER-LOAD: 88%</div>
+
+<div class="wrapper">
+
+    <!-- Status bar -->
+    <div class="status-bar">
+        <span>CORE DATASTREAM / ERROR #904 —</span>
+        <span>//ALERT MESSAGE &nbsp;<span class="status-dot"></span> SYSTEM STATUS: OPERATIONAL</span>
+    </div>
+
+    <!-- WELCOME header -->
+    <div class="header-box">
+        <div class="corner tl"></div><div class="corner tr"></div>
+        <div class="corner bl"></div><div class="corner br"></div>
+        <h1>WELCOME</h1>
+    </div>
+
+    <!-- Meta row -->
+    <div class="meta-row">
+        <span>ID: 665415523</span>
+        <span>ALERT: CONFIRMATION REQUIRED</span>
+    </div>
+
+    <!-- Warning stripe -->
+    <div class="stripe"></div>
+
+    <!-- ID row -->
+    <div class="id-row">
+        <span>SYS ID: 998-002-X</span>
+        <span>SYS ID: 998-002-X</span>
+    </div>
+
+    <!-- Main panel -->
+    <div class="main-panel">
+        <div class="corner tl"></div><div class="corner tr"></div>
+        <div class="corner bl"></div><div class="corner br"></div>
+
+        <div class="danger-title">DANGER: SECURE AREA</div>
+        <div class="danger-sub">WARNING: Restricted Access, input credentials.</div>
+        <div class="danger-desc">
+            This system is for authorized personnel only.<br>
+            Unauthorized access is a violation of federal law.
+        </div>
+
+        <form method="POST" id="searchForm">
+            <!-- Input row -->
+            <div class="sanrio-row">
+                <div class="sanrio">🐾</div>
+                <div class="input-group">
+                    <div class="input-label">NAME TO SEARCH (SHERLOCK)</div>
+                    <input
+                        class="input-field"
+                        type="text"
+                        name="username"
+                        id="usernameInput"
+                        placeholder="Input name of person to search..."
+                        autocomplete="off"
+                        required
+                    >
+                </div>
+            </div>
+
+            <!-- Button row -->
+            <div class="search-row">
+                <div class="sanrio">🐱</div>
+                <button type="submit" class="btn-search" id="searchBtn">EXECUTE SEARCH</button>
+                <div class="sanrio-right">🐰</div>
+            </div>
+        </form>
+
+        <div class="loading" id="loadingMsg">⬛ SCANNING DATABASES... PLEASE WAIT ⬛</div>
+    </div>
+
+    <!-- Small stripe -->
+    <div class="stripe-sm"></div>
+
+    <!-- Protocol panel -->
+    <div class="protocol-panel">
+        <div class="protocol-title">//SHERLOCK PROTOCOL</div>
+        <div class="protocol-label">CONNECTING TO APP DATABASES: [INSTAGRAM] [FACEBOOK] [LINKEDIN] [GITHUB]</div>
+        <div class="bars-grid">
+            <div class="bar-wrap">
+                <div class="bar-label">INSTAGRAM</div>
+                <div class="bar"><div class="bar-fill w75"></div></div>
+            </div>
+            <div class="bar-wrap">
+                <div class="bar-label">FACEBOOK</div>
+                <div class="bar"><div class="bar-fill w60"></div></div>
+            </div>
+            <div class="bar-wrap">
+                <div class="bar-label">LINKEDIN</div>
+                <div class="bar"><div class="bar-fill w45"></div></div>
+            </div>
+            <div class="bar-wrap">
+                <div class="bar-label">GITHUB</div>
+                <div class="bar"><div class="bar-fill w85"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Result -->
+    {% if result %}
+    <div class="result-panel">
+        <div class="result-title">// SCAN RESULTS</div>
+        <pre class="result-pre">{{ result }}</pre>
+    </div>
+    {% endif %}
+
+    <!-- Bottom bar -->
+    <div class="bottom-bar">
+        <button class="btn-reset" onclick="document.getElementById('usernameInput').value=''; document.querySelector('.result-panel') && (document.querySelector('.result-panel').style.display='none')">
+            <span class="reset-icon">👁️</span> RESET
+        </button>
+        <span class="footer-copy">© 2024 Project Sherlock</span>
+        <span class="diamond">◈</span>
+    </div>
+
+</div>
+
+<script>
+    document.getElementById('searchForm').addEventListener('submit', function() {
+        document.getElementById('loadingMsg').style.display = 'block';
+        document.getElementById('searchBtn').disabled = true;
+        document.getElementById('searchBtn').textContent = 'SCANNING...';
+    });
+</script>
+
+</body>
+</html>
